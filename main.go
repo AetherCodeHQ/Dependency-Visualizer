@@ -1,49 +1,56 @@
-
 package main
 
 import (
+	"bufio"
 	"fmt"
-	"io/ioutil"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
 func main() {
-	dir := "."
-	if len(os.Args) > 1 {
-		dir = os.Args[1]
+	if len(os.Args) < 2 {
+		fmt.Println("Usage: dep-viz <go.mod>")
+		return
 	}
-	files := 0
-	lines := 0
-	var sizes []int64
-	filepath.Walk(dir, func(p string, info os.FileInfo, err error) error {
-		if err != nil || info.IsDir() {
-			return nil
-		}
-		if strings.HasPrefix(info.Name(), ".") {
-			return nil
-		}
-		files++
-		lines += countLines(p)
-		sizes = append(sizes, info.Size())
-		return nil
-	})
-	fmt.Printf("files=%d lines=%d size=%d\n", files, lines, sum(sizes))
-}
-
-func countLines(p string) int {
-	b, err := ioutil.ReadFile(p)
+	f, err := os.Open(os.Args[1])
 	if err != nil {
-		return 0
+		fmt.Println("Error:", err)
+		return
 	}
-	return strings.Count(string(b), "\n") + 1
-}
-
-func sum(xs []int64) int64 {
-	var s int64
-	for _, x := range xs {
-		s += x
+	defer f.Close()
+	scanner := bufio.NewScanner(f)
+	inRequire := false
+	deps := []string{}
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "require (" {
+			inRequire = true
+			continue
+		}
+		if inRequire && line == ")" {
+			inRequire = false
+			continue
+		}
+		if inRequire || strings.HasPrefix(line, "require ") {
+			parts := strings.Fields(line)
+			if len(parts) >= 1 {
+				name := parts[0]
+				if name == "require" && len(parts) >= 2 {
+					name = parts[1]
+				}
+				deps = append(deps, name)
+			}
+		}
 	}
-	return s
+	fmt.Println("Dependency Graph")
+	fmt.Println("================")
+	fmt.Printf("Root: myproject\n")
+	for i, d := range deps {
+		prefix := "├── "
+		if i == len(deps)-1 {
+			prefix = "└── "
+		}
+		fmt.Printf("  %s%s\n", prefix, d)
+	}
+	fmt.Printf("\nTotal dependencies: %d\n", len(deps))
 }
